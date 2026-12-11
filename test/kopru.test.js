@@ -74,7 +74,7 @@ test('eski kabuk (2.5.1) kendi güncelleyicisiyle köprü arayüzünü kurar; ye
     b = await baglan(pw, port);
     p = await sayfa(b);
     await p.waitForFunction(() => window.APP_RELEASE && window.FC && document.querySelector('#topbar'), null, { timeout: 30000 });
-    await p.waitForFunction(() => document.querySelector('.modal-backdrop .modal h2') && /kurulum/i.test(document.querySelector('.modal-backdrop .modal h2').textContent), null, { timeout: 15000 });
+    await p.locator('.modal-backdrop .modal h2').filter({ hasText: /kurulum/i }).waitFor({ state: 'visible', timeout: 15000 });
     const r = await p.evaluate(() => ({ v: APP_RELEASE.version, legacy: Platform.legacy, ogr: Object.values(Store.db.students).map((s) => s.name), ek: !!document.getElementById('kbLan') }));
     assert.strictEqual(r.v, require('../package.json').version);
     assert.strictEqual(r.legacy, true);
