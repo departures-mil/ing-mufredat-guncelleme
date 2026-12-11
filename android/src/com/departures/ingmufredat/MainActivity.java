@@ -1,5 +1,7 @@
 package com.departures.ingmufredat;
 
+import com.departuresmil.ortak.FcPaketDeposu;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
@@ -74,6 +76,8 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                WebResourceResponse shared = depot.intercept(r);
+                if (shared != null) return shared;
                 Uri u = r.getUrl();
                 if (!HOST.equals(u.getHost())) return githubVekil(r);
                 String p = u.getPath();
@@ -97,6 +101,8 @@ public class MainActivity extends Activity {
         });
         kopru = new Kopru(this);
         lan = new LanSunucu(this);
+        FcPaketDeposu depot = new FcPaketDeposu(this);
+        web.addJavascriptInterface(depot, "FcPaketDeposu");
         web.addJavascriptInterface(kopru, "AndroidBridge");
         kopru.guncellendiyseTemizle();
         setContentView(web);
