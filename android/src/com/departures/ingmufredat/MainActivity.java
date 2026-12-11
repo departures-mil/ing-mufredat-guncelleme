@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { dosyaGeri = null; return false; }
             }
         });
+        FcPaketDeposu depot = new FcPaketDeposu(this);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -101,7 +102,6 @@ public class MainActivity extends Activity {
         });
         kopru = new Kopru(this);
         lan = new LanSunucu(this);
-        FcPaketDeposu depot = new FcPaketDeposu(this);
         web.addJavascriptInterface(depot, "FcPaketDeposu");
         web.addJavascriptInterface(kopru, "AndroidBridge");
         kopru.guncellendiyseTemizle();
