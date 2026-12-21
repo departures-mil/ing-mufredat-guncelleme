@@ -90,7 +90,7 @@ public class Deneme { public static void main(String[] a) throws Exception {
   const sinif = path.join(d, 'cls'); fs.mkdirSync(sinif);
   execFileSync('javac', ['-nowarn', '-encoding', 'UTF-8', '-cp', jar, '-d', sinif, path.join(d, 'Deneme.java'), path.join(kok, 'com/departures/ingmufredat/LanSunucu.java'), path.join(kok, 'com/departures/ingmufredat/MainActivity.java'),
     path.join(kok, 'com/departures/ingmufredat/Kopru.java'), path.join(kok, 'com/departures/ingmufredat/Files.java'), path.join(kok, 'com/departures/ingmufredat/UpdateFileProvider.java'),
-    path.join(kok, 'com/departuresmil/ortak/ApkPatchInstaller.java'), path.join(kok, 'com/departuresmil/ortak/FcDelta.java'), path.join(d, 'R.java')].filter((f) => !f.endsWith('R.java')).concat(rJava(d)), { stdio: 'pipe' });
+    path.join(kok, 'com/departuresmil/ortak/FcPaketDeposu.java'), path.join(kok, 'com/departuresmil/ortak/ApkPatchInstaller.java'), path.join(kok, 'com/departuresmil/ortak/FcDelta.java'), path.join(d, 'R.java')].filter((f) => !f.endsWith('R.java')).concat(rJava(d)), { stdio: 'pipe' });
   const out = execFileSync('java', ['-cp', sinif + path.delimiter + jar, 'com.departures.ingmufredat.Deneme'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n');
   const k = LAN._ic.anahtar('123456');
   assert.strictEqual(out[0], k.toString('hex'));
