@@ -79,8 +79,46 @@
     Store.local.lanLast = Date.now(); Store.saveLocal();
   }
   /* Kabuk, öbür cihaz bize bağlanınca bunu çağırır: önce kendi verimizi ayırır, sonra birleştirir. Yanıt = birleştirmeden önceki verimiz. */
+
+  let businessText, businessVersion = 0, lastLocal, lastRemote;
+  const session = Math.random().toString(36).slice(2);
+  function revision() {
+    const text = JSON.stringify(Store.db);
+    if (text !== businessText) { businessText = text; businessVersion++; }
+    return session + '.' + businessVersion;
+  }
+  function remember(host,pin) {
+    localStorage.setItem('lan-live-peer', JSON.stringify({host,pin}));
+    lastLocal = lastRemote = null;
+  }
+  async function followPeer() {
+    let delay = 500;
+    try {
+      if (document.hidden || localStorage.getItem('lan-live-off') === '1') return;
+      const saved = localStorage.getItem('lan-live-peer');
+      if (!saved) return;
+      const {host,pin} = JSON.parse(saved);
+      const response = await tasima.sync(host,pin,JSON.stringify({app:'ingmufredat-revision'}));
+      if (!response || !response.ok) {
+        if (response && ['pin','imza','kilitli'].includes(response.error)) localStorage.removeItem('lan-live-peer');
+        delay = 5000; return;
+      }
+      const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+      if (!data || typeof data.revision !== 'string') { delay = 8000; return; }
+      if (document.hidden || localStorage.getItem('lan-live-off') === '1' || localStorage.getItem('lan-live-peer') !== saved) return;
+      const local = revision();
+      if (lastLocal !== local || lastRemote !== data.revision) {
+        await esitle(host,pin,true);
+        lastLocal = local; lastRemote = data.revision;
+      }
+    } catch { delay = 5000; }
+    finally { setTimeout(followPeer, delay); }
+  }
+  setTimeout(followPeer, 3000);
+
   window.__ingLanIn = function (metin) {
     const uzak = typeof metin === 'string' ? JSON.parse(metin) : metin;
+    if (uzak && uzak.app === "ingmufredat-revision") return JSON.stringify({revision:revision()});
     const benim = paket();
     uygula(uzak);
     setTimeout(() => { try { UI.toast(t('lanInDone')); } catch (e) {} }, 0);
@@ -108,12 +146,13 @@
   let durum = 'off';
   const durumYaz = (d) => { durum = d; durumDinle.forEach((f) => { try { f(d); } catch (e) {} }); };
 
-  async function esitle(host, pin) {
+  async function esitle(host, pin, automatic) {
     durumYaz('busy');
     try {
       const r = await tasima.sync(String(host).trim(), String(pin).trim(), JSON.stringify(paket()));
       if (!r || !r.ok) throw new Error((r && r.error) || 'lan');
       uygula(typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
+      if (!automatic && !D) remember(String(host).trim(),String(pin).trim());
       Store.local.lanHost = String(host).trim(); Store.saveLocal();
       return true;
     } finally { const st = await tasima.state().catch(() => ({})); durumYaz(st && st.hosting ? 'on' : 'off'); }
@@ -132,11 +171,17 @@
     const { esc, icon, modal, $ } = UI;
     if (!tasima) { modal(icon('wifi') + ' ' + t('lanTitle'), `<p class="muted">${t('lanYok')}</p>`, {}); return; }
     const mm = modal(icon('wifi') + ' ' + t('lanTitle'), `<p class="muted sm">${t('lanIntro')}</p>
-      <h4>${t('lanHost')}</h4><div id="lanHostBox" class="muted">…</div><div class="row"><button class="btn pri" id="lanStart"></button></div>
+      <label><input type="checkbox" id="personalLive"> Canlı eşitleme</label><details><summary>Kendi sunucumla nasıl eşleştiririm?</summary><p>Windows uygulaması kayıtlarını kendi bilgisayarında tutar. Telefon, başka bir ağdayken kişisel WireGuard sunucun üzerinden bu bilgisayara bağlanır. İki cihazda aynı uygulamayı aç. Bu bağlantı için bir Falcon bulut hesabı gerekmez.</p>
+<details open><summary>1 · Sunucuyu hazırla</summary><p>Kendi yönettiğin, internetten erişilebilen bir Linux sunucu seç. Evde sunucu kullanıyorsan modeminde WireGuard için seçtiğin UDP portunu o sunucuya yönlendir. Operatörün gelen bağlantıya izin vermiyorsa genel IP adresi olan kendi sunucunu kullan. Uygulamanın eşitleme portunu internete açma.</p><p>Sunucuda PiVPN kurulumunu başlat, WireGuard seç, cihazların ulaşabildiği sunucu adresini ve UDP portunu gir. Kurulumun sonunda bunları kontrol et. <a href="https://docs.pivpn.io/install/">PiVPN kurulum adımları</a></p></details>
+<details><summary>2 · Her cihaz için ayrı profil oluştur</summary><p>Sunucuda <code>pivpn add</code> çalıştırıp ilk profile <b>bilgisayar</b> adını ver. Komutu tekrarla ve ikinci profile <b>telefon</b> adını ver. Windows ve Android için WireGuard uygulamasını kur. <a href="https://www.wireguard.com/install/">WireGuard indirmeleri</a></p></details>
+<details><summary>3 · Cihazları özel ağa bağla</summary><ol><li>Bilgisayar profilinin .conf dosyasını güvenli biçimde Windows’a aktar. WireGuard’da dosyadan tünel içe aktarmayı seç ve tüneli etkinleştir.</li><li>Sunucuda <code>pivpn -qr</code> çalıştır ve telefon profilini seç. Android’de WireGuard’ın + düğmesinden QR kodunu tara ve tüneli aç. Bu kod telefona özel erişim anahtarı içerir.</li><li>Sunucuda <code>pivpn -c</code> ile her iki cihazın bağlantısını kontrol et. Her profil karşı cihazın tünel IP adresine trafik yönlendirmeli ve sunucu iki eş arasındaki yönlendirmeye izin vermeli. Windows güvenlik duvarında uygulama portuna yalnız kendi telefonunun tünel IP adresinden erişim ver.</li></ol><a href="https://docs.pivpn.io/wireguard/">Profil ve bağlantı yardımı</a></details>
+<details><summary>4 · Uygulamadaki kayıtları eşleştir</summary><p>Kişisel sunucu yolunu kullanmak istiyorsan önce uygulamada etkin bir bulut eşleşmesi varsa bağlantısını kaldır. Windows uygulamasında Wi-Fi eşitlemesini aç. Android’de aynı uygulamanın eşleştirme ekranından Windows’un gösterdiği uygulama QR kodunu tara. Uygulama elle bağlantı sunuyorsa Windows’un WireGuard IPv4 adresini, uygulamanın gösterdiği portu ve eşleşme kodunu gir. Her uygulama için bu adımı tekrarla.</p><p>“Canlı eşitleme” seçeneği olan sürümlerde telefonda bu seçeneği aç. Bilgisayarı ve uygulamayı açık tut.</p></details>
+<details><summary>5 · Farklı ağda tek kelimeyle dene</summary><ol><li>Telefonda Wi-Fi’yi kapat. Mobil veri ve WireGuard açık kalsın.</li><li>Windows’ta deneme kaydı ekle. Telefonda eşitlemeye dokunmadan kaydın görünmesini bekle.</li><li>Tek bir kelimeyi değiştir ve kaydet. Telefonda aynı kaydın yeni metnini kontrol et.</li><li>Telefonda kaydı sil. Windows’ta uygulamanın silme veya arşivleme sonucunu kontrol et.</li></ol><p>Bağlantı kesildiyse iki tüneli ve uygulamaları yeniden aç. QR ile bulunamayan bilgisayarı tünel IP adresiyle ekle. Telefonu kaybedersen sunucuda <code>pivpn remove</code> ile telefon profilini kaldır ve uygulamada eşleşme anahtarını yenile.</p></details></details><h4>${t('lanHost')}</h4><div id="lanHostBox" class="muted">…</div><div class="row"><button class="btn pri" id="lanStart"></button></div>
       <h4>${t('lanJoin')}</h4><div class="row"><button class="btn sm" id="lanFind">${icon('search')} ${t('lanFind')}</button><span id="lanFound"></span></div>
       <div class="grid2"><label class="fl"><span>${t('lanAddr')}</span><input id="lanIp" dir="ltr" inputmode="decimal" placeholder="192.168.1.20" value="${esc(Store.local.lanHost || '')}"></label>
       <label class="fl"><span>${t('lanCode')}</span><input id="lanPin" dir="ltr" inputmode="numeric" maxlength="6" placeholder="123456"></label></div>
       <div class="row"><button class="btn pri" id="lanGo">${icon('sync')} ${t('lanGo')}</button></div><p id="lanOut" class="sm"></p>`, { wide: false });
+    const live = document.getElementById('personalLive'); if (live) {live.checked=localStorage.getItem('lan-live-off')!=='1'; live.onchange=()=>localStorage.setItem('lan-live-off',live.checked?'0':'1');}
     const w = mm.el;
     const ciz = async () => {
       const st = await tasima.state().catch(() => ({}));

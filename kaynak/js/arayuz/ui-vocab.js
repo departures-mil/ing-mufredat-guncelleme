@@ -65,6 +65,37 @@
     return `<i class="av${av ? '' : ' ghost'}" data-a="av" title="${esc(avTip)}">✈</i>${ox && ox.list === 3000 && !it.lvl ? `<i title="${esc(t('vtKey3000'))}">🔑</i>` : ''}<b class="${lvl ? 'l' + lvl : ''}${it.lvl ? ' manual' : ''}" data-a="lvl" title="${esc(lvTip)}">${lvl || '—'}</b>`;
   }
 
+  function reviewWords(items) {
+    const queue = items.filter((it) => !it.off && (it.term || '').trim() && ((it.tr || '').trim() || (it.ar || '').trim()));
+    const total = queue.length;
+    let known = 0;
+    const mm = modal(t('vtReview'), '<div id="vtReviewCard" aria-live="polite"></div>');
+    const card = $('#vtReviewCard', mm.el);
+    function show() {
+      if (!queue.length) {
+        card.textContent = total ? t('vtReviewDone', { n: total }) : t('noResults');
+        return;
+      }
+      const word = queue[0];
+      card.innerHTML = `<p class="muted">${t('vtReviewProgress', { n: known, total })}</p>
+        <h3 lang="en" dir="ltr">${esc(word.term)}</h3>
+        <button type="button" class="btn pri" data-reveal>${t('vtReviewReveal')}</button>
+        <div data-answer hidden><p lang="tr">${esc(word.tr)}</p><p lang="ar" dir="rtl">${esc(word.ar)}</p>
+        <button type="button" class="btn" data-again>${t('vtReviewAgain')}</button>
+        <button type="button" class="btn pri" data-know>${t('vtReviewKnow')}</button></div>`;
+      const reveal = $('[data-reveal]', card);
+      reveal.onclick = () => {
+        reveal.hidden = true;
+        $('[data-answer]', card).hidden = false;
+        $('[data-again]', card).focus();
+      };
+      $('[data-again]', card).onclick = () => { queue.push(queue.shift()); show(); };
+      $('[data-know]', card).onclick = () => { queue.shift(); known++; show(); };
+      reveal.focus();
+    }
+    show();
+  }
+
   PAGES.vocab = (m) => {
     if (!V()) { m.innerHTML = `<div class="card empty">${t('vtMissing')}</div>`; return; }
     const S = V(), c = S.cols;
@@ -84,7 +115,8 @@
           <button class="btn" id="vtAllOff" ${!n || off === n ? 'disabled' : ''}>🚫 ${t('vtAllOff')}</button>
           <label class="btn">${icon('ul')} ${t('vtImport')}<input type="file" id="vtFile" accept=".json,.sinav,.csv,.txt" hidden></label>
           <button class="btn" id="vtJson">${icon('dl')} JSON</button><button class="btn" id="vtCsv">${icon('dl')} Excel (CSV)</button>
-          <button class="btn" id="vtPrS">${icon('print')} ${t('vtSheet')}</button><button class="btn" id="vtPrK">${icon('print')} ${t('answerKey')}</button></div>
+          <button class="btn" id="vtPrS">${icon('print')} ${t('vtSheet')}</button><button class="btn" id="vtPrK">${icon('print')} ${t('answerKey')}</button>
+          <button class="btn" id="vtReview">${t('vtReview')}</button></div>
         <div class="vrow"><label class="fl inl"><span>${t('vtSort')}</span><select id="vtSort">${[['list', 'vtSortList'], ['cefr', 'vtSortUp'], ['cefrDesc', 'vtSortDown'], ['az', 'vtSortAz'], ['av', 'vtSortAv']].map(([k, l]) => `<option value="${k}" ${view.sort === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></label>
           <button class="btn sm" id="vtApply" title="${esc(t('vtApplyTip'))}">${t('vtApply')}</button>
           <label class="fl inl"><span>${t('vtShow')}</span><select id="vtFilter">${[['all', 'vtFAll'], ['av', 'vtFAv'], ['noav', 'vtFNoAv'], ['on', 'vtFOn'], ['off', 'vtFOff']].map(([k, l]) => `<option value="${k}" ${view.filter === k ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></label>
@@ -127,6 +159,7 @@
     $('#vtFile', m).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };
     $('#vtPrS', m).onclick = () => go('print', { ptype: 'vocab', pkey: '' });
     $('#vtPrK', m).onclick = () => go('print', { ptype: 'vocab', pkey: 'only' });
+    $('#vtReview', m).onclick = () => reviewWords(UI.vocabVisible());
 
     const tb = $('#vtRows', m);
     const rowItem = (el) => { const tr = el.closest('tr[data-i]'); return tr ? S.items[+tr.dataset.i] : null; };

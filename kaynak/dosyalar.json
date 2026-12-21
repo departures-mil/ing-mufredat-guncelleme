@@ -38,6 +38,7 @@
     "js/arayuz/panel.js",
     "js/arayuz/ui-curr.js",
     "js/arayuz/ui-students.js",
+    "js/arayuz/ui-progress.js",
     "js/arayuz/ui-print.js",
     "js/arayuz/ui-plans.js",
     "js/arayuz/ui-exams.js",

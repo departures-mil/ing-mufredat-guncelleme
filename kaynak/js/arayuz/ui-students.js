@@ -102,7 +102,7 @@
     const s = Store.db.students[R.sid]; if (!s || s.deleted) { go('students'); return; }
     UI.ensureProg(s);
     const r = Store.rankOf(s);
-    const tabs = [['summary', 'summary'], ['assess', 'assessment'], ['exams', 'nav_exams'], ['docs', 'stDocs'], ['flight', 'flightTrack'], ['journal', 'journal']]; // v1.1: sınavlar ve belgeler sekmeleri
+    const tabs = [['summary', 'summary'], ['progress', 'cefrMap'], ['assess', 'assessment'], ['exams', 'nav_exams'], ['docs', 'stDocs'], ['flight', 'flightTrack'], ['journal', 'journal']]; // v1.1: sınavlar ve belgeler sekmeleri
     m.innerHTML = `<div class="shead" style="--rc:${r.rank.color}"><button class="ib" id="bk">${icon('up', 'rot-l')}</button>${ring(r.score, r.rank.color, 68)}
       <div class="si"><h2>${esc(s.name)}${s.archived ? ` <span class="pill">${t('archived')}</span>` : ''}</h2><span class="rbadge big" style="--rc:${r.rank.color}">${icon('plane')} ${esc(tx(r.rank.name))}</span>${hasCw(s) ? `<div class="sphone">${s.phone ? `<span dir="ltr" class="pnum">${cwIcon(CW[0])}${esc(s.phone)}</span>` : ''}${cwBadges(s)}${CW.filter((w) => w.k !== 'call' && (s.contact || {})[w.k] && (s.nums || {})[w.k] && s.nums[w.k] !== s.phone).map((w) => `<span dir="ltr" class="pnum alt" style="--cw:${w.c}">${cwIcon(w)}${esc(s.nums[w.k])}</span>`).join('')}</div>` : ''}<small>${s.no ? '#' + esc(s.no) + ' · ' : ''}${t('startDate')}: ${fmtDate(s.start)} · ${t('instructor')}: ${esc(s.instructor || '—')} · ${t('path')}: ${s.path || '—'}</small></div>
       <div class="hacts"><button class="btn sm" id="pr">${icon('print')} ${t('printReport')}</button><button class="btn sm" id="ce">${icon('flag')} ${t('printCert')}</button><button class="ib" id="ed" title="${t('edit')}">${icon('edit')}</button><button class="ib" id="ar" title="${s.archived ? t('unarchive') : t('archive')}">${icon('archive')}</button><button class="ib danger" id="dl" title="${t('del')}">${icon('trash')}</button></div></div>
@@ -115,7 +115,7 @@
     $('#ce', m).onclick = () => go('print', { ptype: 'cert', psid: s.id });
     $$('[data-tab]', m).forEach((b) => (b.onclick = () => { R.tab = b.dataset.tab; UI.keepPos(() => PAGES.student(m, R)); }));
     const body = $('#tabBody', m);
-    ({ summary, assess: assessView, exams: (b, x) => UI.studentExamsTab(b, x), docs: (b, x) => UI.studentDocsTab(b, x), flight: flightView, journal: journalView }[R.tab] || summary)(body, s);
+    ({ summary, progress: (b, x) => UI.studentProgressTab(b, x, R), assess: assessView, exams: (b, x) => UI.studentExamsTab(b, x), docs: (b, x) => UI.studentDocsTab(b, x), flight: flightView, journal: journalView }[R.tab] || summary)(body, s);
   };
 
   function summary(el, s) {

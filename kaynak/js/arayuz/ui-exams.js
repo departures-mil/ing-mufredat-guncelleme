@@ -14,6 +14,29 @@
   const qCount = (p) => p.parts.reduce((a, pt) => a + pt.blocks.reduce((b, bl) => b + bl.qs.length, 0), 0);
   const pTotal = (p) => p.parts.reduce((a, pt) => a + pt.blocks.reduce((b, bl) => b + bl.qs.reduce((c, q) => c + (+q.pts || 0), 0), 0), 0);
   const paperLevelId = (p) => 'l' + (p.lvl ?? 0);
+  const CEFR = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  const outcomes = ['cefrReading', 'cefrWriting', 'cefrListening', 'cefrSpeaking', 'cefrLanguage'];
+  const outcomeName = ({ level, outcome }) => `${level} · ${t(outcome)}`;
+
+  function outcomeScores(questions, scoreOf) {
+    const groups = new Map();
+    for (const q of questions) {
+      if (!CEFR.includes(q.cefr) || !outcomes.includes(q.outcome) || !(q.pts > 0)) continue;
+      const key = q.cefr + ':' + q.outcome;
+      if (!groups.has(key)) groups.set(key, { level: q.cefr, outcome: q.outcome, score: 0, max: 0 });
+      const group = groups.get(key);
+      group.score += Math.max(0, Math.min(+q.pts, scoreOf(q)));
+      group.max += +q.pts;
+    }
+    return [...groups.values()];
+  }
+
+  function outcomeSummary(scores) {
+    if (!Array.isArray(scores)) return '';
+    const valid = scores.filter((x) => x && CEFR.includes(x.level) && outcomes.includes(x.outcome) &&
+      Number.isFinite(x.score) && Number.isFinite(x.max) && x.max > 0);
+    return valid.length ? `<ul class="sm">${valid.map((x) => `<li>${esc(outcomeName(x))} · ${x.score} / ${x.max}</li>`).join('')}</ul>` : '';
+  }
 
   /* ---------- hesaplama ---------- */
   function calc(st, lid) {
@@ -223,7 +246,7 @@
     const scoreOf = (q) => (manual[q.id] != null && manual[q.id] !== '' ? +manual[q.id] : autoScore(q, ans[q.id]));
     const refresh = () => {
       const got = allQ.reduce((a, q) => a + scoreOf(q), 0); const pct = Math.round((got / total) * 100);
-      $('#xscore', m).innerHTML = `<b>${got} / ${total}</b> ${t('pointsShort')} · <b class="big">%${pct}</b>`;
+      $('#xscore', m).innerHTML = `<b>${got} / ${total}</b> ${t('pointsShort')} · <b class="big">%${pct}</b>${outcomeSummary(outcomeScores(allQ, scoreOf))}`;
       $('#xman', m).innerHTML = allQ.map((q) => `<label class="xmq ${q.type === 'write' || q.type === 'open' ? 'need' : ''}"><span>${q.n || '✎'}</span><input type="number" min="0" max="${q.pts}" step="0.5" data-man="${q.id}" value="${scoreOf(q)}"><small>/ ${q.pts}</small></label>`).join('');
       $$('[data-man]', m).forEach((inp) => (inp.onchange = () => { manual[inp.dataset.man] = inp.value === '' ? '' : Math.min(+inp.value, +(allQ.find((q) => q.id === inp.dataset.man) || {}).pts || 0); refresh(); }));
       return pct;
@@ -236,7 +259,7 @@
     $('#xsave', m).onclick = () => {
       const s = Store.db.students[R.xsid]; const c = $('#xc', m).value; if (!s || !c) { UI.toast(t('selectStudent'), 'err'); return; }
       const pct = refresh(); const A = Object.assign({}, ans); delete A.__p; const M = Object.assign({}, manual); delete M.__p;
-      setScore(s, lid, c, { score: pct, date: $('#xd', m).value || today(), paperId: p.id, ans: A, man: M });
+      setScore(s, lid, c, { score: pct, date: $('#xd', m).value || today(), paperId: p.id, ans: A, man: M, outcomes: outcomeScores(allQ, scoreOf) });
       Store.log('activity_exam', { s: s.name, n: pct });
       Store.touch('student:' + s.id); UI.toast(t('resultSaved', { n: pct }));
     };
@@ -266,7 +289,8 @@
           ${b.qs.map((q, qi) => `<tr data-qi="${qi}"><td><input class="n" type="number" data-qf="n" value="${q.n}"></td><td><select data-qf="type">${QTYPES.map((x) => `<option value="${x}" ${q.type === x ? 'selected' : ''}>${t('qt_' + x)}</option>`).join('')}</select></td>
             <td><input dir="ltr" data-qf="q" value="${esc(q.q || '')}"></td><td><input dir="ltr" data-qf="opts" value="${esc((q.opts || []).join(' | '))}" ${['mc', 'match'].includes(q.type) ? '' : 'disabled'}></td>
             <td><input dir="ltr" data-qf="ans" value="${esc(q.type === 'write' ? '' : q.ans || '')}" ${q.type === 'write' ? 'disabled' : ''}></td><td><input class="n" type="number" step="0.5" data-qf="pts" value="${q.pts || 0}"></td>
-            <td class="nowrap"><button class="ib" data-qa="up">${icon('up')}</button><button class="ib" data-qa="down">${icon('down')}</button><button class="ib danger" data-qa="del">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>
+            <td class="nowrap"><button class="btn sm" data-qa="cefr">${CEFR.includes(q.cefr) && outcomes.includes(q.outcome) ? esc(outcomeName({ level: q.cefr, outcome: q.outcome })) : 'CEFR'}</button>
+              <button class="ib" data-qa="up">${icon('up')}</button><button class="ib" data-qa="down">${icon('down')}</button><button class="ib danger" data-qa="del">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>
           <button class="btn sm" data-ba="addq">${icon('plus')} ${t('addQuestion')}</button></div>`).join('')}
         <button class="btn sm ghost" data-pa="addb">${icon('plus')} ${t('addSection')}</button></div>`).join('')}
       <button class="btn" id="xaddp">${icon('plus')} ${t('addPart')}</button>`;
@@ -317,6 +341,16 @@
           }));
           $$('[data-qa]', tr).forEach((btn) => (btn.onclick = async () => {
             const a = btn.dataset.qa;
+            if (a === 'cefr') {
+              modal(t('cefrOutcome'), `<label class="fl">CEFR<select id="qCefr"><option value="">—</option>
+                ${CEFR.map((l) => `<option ${q.cefr === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+                <label class="fl">${t('cefrOutcome')}<select id="qOutcome">${outcomes.map((o) => `<option value="${o}" ${q.outcome === o ? 'selected' : ''}>${t(o)}</option>`).join('')}</select></label>`,
+              { onOk: (root) => {
+                q.cefr = $('#qCefr', root).value;
+                q.outcome = q.cefr ? $('#qOutcome', root).value : '';
+                ch(true); rer();
+              } });
+            }
             if (a === 'up' && move(b.qs, qi, -1)) { ch(true); rer(); }
             if (a === 'down' && move(b.qs, qi, 1)) { ch(true); rer(); }
             if (a === 'del' && (await confirmDlg(t('confirmDelete')))) { b.qs.splice(qi, 1); ch(true); rer(); }
@@ -343,7 +377,7 @@
         <div class="xsum st-${st}"><b>%${r.complete ? r.total : r.soFar ?? 0}</b><small>${r.complete ? t(r.pass ? 'passed' : 'failed') : t('examSoFar')}</small></div></div>
         <div class="tbl"><table class="t"><thead><tr><th>${t('component')}</th><th>${t('weight')}</th><th>${t('examScore')}</th><th>${t('date')}</th><th>${t('note')}</th><th></th></tr></thead><tbody>
         ${r.comps.map((c) => { const x = rec[c.id] || {}; return `<tr data-cid="${c.id}"><td><b>${esc(tx(c.name))}</b>${c.final ? ` <span class="tag fin">${t('finalExam')}</span>` : ''}<small class="muted blk">${esc(tx(c.freq))}</small></td><td>%${c.weight}</td>
-          <td><input type="number" min="0" max="100" data-sf="score" value="${x.score ?? ''}" ${ev.locked ? 'disabled' : ''}></td><td><input type="date" data-sf="date" value="${x.date || ''}" ${ev.locked ? 'disabled' : ''}></td><td><input data-sf="note" value="${esc(x.note || '')}" ${ev.locked ? 'disabled' : ''}></td>
+          <td><input type="number" min="0" max="100" data-sf="score" value="${x.score ?? ''}" ${ev.locked ? 'disabled' : ''}>${outcomeSummary(x.outcomes)}</td><td><input type="date" data-sf="date" value="${x.date || ''}" ${ev.locked ? 'disabled' : ''}></td><td><input data-sf="note" value="${esc(x.note || '')}" ${ev.locked ? 'disabled' : ''}></td>
           <td class="nowrap">${c.paperId && paperOf(c.paperId) ? `<button class="btn sm" data-run="${c.paperId}">${icon('check')} ${t('applyExam')}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
         <p class="sm">${t('passRule', { a: r.sc.passTotal, b: r.sc.passFinal })}${ev.locked ? ` · ${icon('lock')} ${t('locked')}` : ev.fromExams ? ` · ${t('appliedToEval')}` : ''}</p>
         ${r.complete && !r.pass ? `<p class="warn sm">${icon('note')} ${esc(tx(r.sc.remedial))}</p>` : ''}</div>`;
