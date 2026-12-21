@@ -1,10 +1,10 @@
 /* Otomatik: araclar/surum.js (package.json + release-notes.json). Elle düzenlemeyin. */
 window.APP_RELEASE = {
- "version": "3.2.7",
- "compat": "3.207",
+ "version": "3.2.8",
+ "compat": "3.208",
  "notes": {
-  "tr": "CEFR gelişim haritasını ve kelime tekrarını öğrenci kartında kullanın. Kişisel sunucu rehberi ve eşlenmiş cihazlar arasında canlı eşitleme eklendi.",
-  "en": "Review CEFR progress and vocabulary practice. Includes a personal server guide and live sync for paired devices.",
-  "ar": "راجع تقدم الطالب ومراجعة المفردات. يتضمن دليل الخادم الشخصي والمزامنة بين الأجهزة المقترنة."
+  "tr": "Yeni sürüm bulunduğunda aynı oturumda yalnızca bir güncelleme penceresi gösterilir. Ertelenen güncelleme sonraki açılışta yeniden sunulur.",
+  "en": "The application shows one prompt per update in each session. If you defer, it offers the update again on the next launch.",
+  "ar": "يعرض التطبيق نافذة واحدة لكل تحديث خلال الجلسة. إذا اخترت تأجيل التحديث فسيظهر التنبيه مرة أخرى عند فتح التطبيق في المرة القادمة."
  }
 };
