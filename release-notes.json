@@ -1,5 +1,5 @@
 {
-  "tr": "Yeni sürüm bulunduğunda aynı oturumda yalnızca bir güncelleme penceresi gösterilir. Ertelenen güncelleme sonraki açılışta yeniden sunulur.",
-  "en": "The application shows one prompt per update in each session. If you defer, it offers the update again on the next launch.",
-  "ar": "يعرض التطبيق نافذة واحدة لكل تحديث خلال الجلسة. إذا اخترت تأجيل التحديث فسيظهر التنبيه مرة أخرى عند فتح التطبيق في المرة القادمة."
+  "tr": "Üç ders önerisinden tek tıkla plan oluşturma, CEFR kazanım geçmişi ve gelişim raporu karşılaştırması eklendi.",
+  "en": "Create a plan from three lesson suggestions, see CEFR outcome history, and compare student progress reports.",
+  "ar": "أُضيف إنشاء خطة من ثلاثة مقترحات للدروس، وعرض سجل نواتج التعلّم، ومقارنة تقارير تقدّم الطالب."
 }

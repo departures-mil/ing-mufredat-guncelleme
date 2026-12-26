@@ -74,10 +74,10 @@
   function nextTopics(student, code, rows, evidence) {
     const ideas = [];
     const used = new Set();
-    const add = (key, text, reason) => {
+    const add = (key, text, reason, itemId) => {
       if (!text || used.has(key) || ideas.length >= 3) return;
       used.add(key);
-      ideas.push({ text, reason });
+      ideas.push({ text, reason, itemId });
     };
     rows.filter((row) => row.state === 'practice')
       .sort((a, b) => day(b.record.date).localeCompare(day(a.record.date)))
@@ -105,7 +105,7 @@
         const topics = Store.actItems(module, student).filter((item) => item.kind !== 'c');
         const item = topics.find((topic) => student.marks?.[topic.id]?.s && !student.marks?.[topic.id]?.k) ||
           topics.find((topic) => !student.marks?.[topic.id]?.k);
-        if (item) add(item.id, item.text, student.marks?.[item.id]?.s ? 'cefrPractice' : 'cefrCourseTopic');
+        if (item) add(item.id, item.text, student.marks?.[item.id]?.s ? 'cefrPractice' : 'cefrCourseTopic', item.id);
       }
     }
     rows.filter((row) => row.state === 'pending').forEach((row) => add(row.id, row.text, 'cefrDiagnostic'));
@@ -127,8 +127,13 @@
         if (!current || current.deleted) return;
         const state = $('#cefrState', root).value;
         const result = current.cefr?.[code] || {};
-        if (state === 'pending') delete result[row.id];
-        else result[row.id] = { state, date: day($('#cefrDate', root).value) || today(), source: $('#cefrActivity', root).value.trim() };
+        const previous = result[row.id];
+        const record = { state, date: day($('#cefrDate', root).value) || today(), source: $('#cefrActivity', root).value.trim() };
+        if (!previous && state === 'pending') return;
+        if (previous && previous.state === state && previous.date === record.date && previous.source === record.source) return;
+        const { state: oldState, date, source } = previous || {};
+        const prior = oldState ? [{ state: oldState, date, source }] : [];
+        result[row.id] = { ...record, history: [...prior, ...(previous?.history || [])] };
         current.cefr = current.cefr || {};
         if (Object.keys(result).length) current.cefr[code] = result;
         else delete current.cefr[code];
@@ -138,11 +143,50 @@
     });
   }
 
+  function createPlan(student, code, ideas) {
+    const title = plainText(t('cefrNext')) + ' · ' + code;
+    const custom = {};
+    const items = ideas.map((idea) => {
+      if (idea.itemId) return idea.itemId;
+      const id = Store.uid('c');
+      custom[id] = idea.text;
+      return id;
+    });
+    const note = ideas.map((idea, i) => (i + 1) + '. ' + plainText(t(idea.reason)) + ' · ' +
+      plainText(t(idea.reason === 'cefrDiagnostic' ? 'cefrDiagnosticGuide' : 'cefrPracticeGuide'))).join(' | ');
+    const plan = Store.addPlan({
+      name: student.name + ' · ' + title, prog: Store.progOf(student), students: [student.id], custom,
+      lessons: [{ id: Store.uid('l'), title, date: '', time: '', minutes: 90, instructor: student.instructor || '', note, items }],
+    });
+    UI.go('plans', { pid: plan.id });
+  }
+
   function report(student, code, rows, exams, ideas) {
     const c = DocModel.ctx({ lang: UI.lang() });
     const title = c.L('cefrReport');
     const progress = activeCourse(student).map((l) => Store.levelStats(student, l)).reduce((a, x) => ({ done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0 });
     const profile = Store.cur(Store.progOf(student));
+    const previous = student.cefrReports?.[code];
+    const snapshot = { date: today(), progress, outcomes: Object.fromEntries(rows.map((row) => {
+      const sample = exams.get(row.skill)?.[0];
+      return [row.id, { state: row.state, score: sample ? pct(sample) : null }];
+    })) };
+    const changes = rows.flatMap((row) => {
+      const old = previous?.outcomes?.[row.id];
+      if (!old) return [];
+      const current = snapshot.outcomes[row.id];
+      const before = [];
+      if (old.state !== current.state) before.push(c.L(status[old.state]) + ' → ' + c.L(status[current.state]));
+      if (old.score !== current.score) {
+        const scoreLabel = (score) => score == null ? '—' : score + '%';
+        before.push(scoreLabel(old.score) + ' → ' + scoreLabel(current.score));
+      }
+      return before.length ? [c.T(row.area) + ' · ' + before.join(' · ')] : [];
+    });
+    const formatProgress = (progress) => progress.total ? progress.done + ' / ' + progress.total : '—';
+    if (previous?.progress && formatProgress(previous.progress) !== formatProgress(progress)) {
+      changes.push(c.L('progress') + ' · ' + formatProgress(previous.progress) + ' → ' + formatProgress(progress));
+    }
     const header = DocModel.header(c, title, code + ' · ' + c.date(today()));
     header.inst = cut(header.inst, 95);
     header.logo = /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(header.logo) ? header.logo : '';
@@ -150,7 +194,7 @@
       t: 'kv', rows: [
         [c.L('fullName'), cut(student.name, 95)], [c.L('studentNo'), cut(student.no, 28) || '—'],
         [c.L('program'), cut(c.T(profile.title), 90)], [c.L('instructor'), cut(student.instructor, 70) || '—'],
-        [c.L('startDate'), c.date(day(student.start)) || '—'], [c.L('progress'), progress.total ? progress.done + ' / ' + progress.total : '—'],
+        [c.L('startDate'), c.date(day(student.start)) || '—'], [c.L('progress'), formatProgress(progress)],
       ],
     }, {
       t: 'table',
@@ -165,10 +209,12 @@
           { text: sample ? pct(sample) + '%' : '—', sub: sample ? [c.date(sample.date), cut(c.T(sample.source), 48)].filter(Boolean).join(' · ') : '' },
         ] };
       }),
+    }, { t: 'h2', text: c.L('cefrCompare') + (previous ? ' · ' + c.date(previous.date) : '') }, {
+      t: 'p', text: previous ? changes.join(' | ') || c.L('cefrNoChanges') : c.L('cefrNoPrevious'),
     }, { t: 'h2', text: c.L('cefrNext') }, {
       t: 'list', items: ideas.map((item) => ({ text: cut(c.T(item.text), 170) + ' · ' + c.L(item.reason) })),
     }];
-    return { title, html: RenderHTML({ lang: c.lang, title, blocks }) };
+    return { title, snapshot, html: RenderHTML({ lang: c.lang, title, blocks }) };
   }
 
   UI.studentProgressTab = (el, student, route) => {
@@ -191,22 +237,39 @@
       '</tr></thead><tbody>' + rows.map((row, i) => {
         const samples = exams.get(row.skill) || [];
         const observed = [fmtDate(day(row.record?.date)), row.record?.source].filter(Boolean).join(' · ');
+        const history = row.record?.history || [];
+        const historyHtml = history.length ? '<details><summary>' + esc(t('cefrHistory')) + '</summary><ul>' +
+          history.map((entry) => '<li>' + esc([fmtDate(day(entry.date)), t(status[entry.state] || status.pending), entry.source].filter(Boolean).join(' · ')) + '</li>').join('') + '</ul></details>' : '';
         return '<tr><th scope="row"><b>' + esc(tx(row.area)) + '</b><small class="blk">' + esc(tx(row.text)) + '</small></th><td>' +
           '<button type="button" class="btn sm" data-cefr-edit="' + i + '"><span class="stchip st-' + states[row.state] + '">' +
-          esc(t(status[row.state])) + '</span> ' + icon('edit') + '</button><small class="muted blk">' + esc(observed) + '</small></td>' +
+          esc(t(status[row.state])) + '</span> ' + icon('edit') + '</button><small class="muted blk">' + esc(observed) + '</small>' + historyHtml + '</td>' +
           '<td>' + (samples.length ? '<details><summary>' + pct(samples[0]) + '% · ' + esc(caption(samples[0])) + '</summary><ul>' +
           samples.map((sample) => '<li>' + sample.score + ' / ' + sample.max + ' · ' + esc(caption(sample)) + '</li>').join('') + '</ul></details>' : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div></section>' +
-      '<section class="card"><h3>' + esc(t('cefrNext')) + '</h3><ol id="cefrTopics">' + ideas.map((idea) =>
-        '<li><b>' + esc(tx(idea.text)) + '</b><small class="muted blk">' + esc(t(idea.reason)) + '</small></li>').join('') + '</ol></section>';
+      '<section class="card"><div class="ph-row"><h3>' + esc(t('cefrNext')) + '</h3>' +
+      (ideas.length ? '<button type="button" class="btn pri" id="cefrPlan">' + icon('cal') + ' ' + esc(t('cefrMakePlan')) + '</button>' : '') +
+      '</div><ol id="cefrTopics">' + ideas.map((idea) => '<li><b>' + esc(tx(idea.text)) + '</b><small class="muted blk">' +
+        esc(t(idea.reason)) + '</small><small class="blk">' +
+        esc(t(idea.reason === 'cefrDiagnostic' ? 'cefrDiagnosticGuide' : 'cefrPracticeGuide')) + '</small></li>').join('') + '</ol></section>';
+    if (ideas.length) $('#cefrPlan', el).onclick = () => createPlan(student, code, ideas);
     $('#cefrLevel', el).onchange = (event) => { route.cefrLevel = event.target.value; UI.keepPos(UI.render); $('#cefrLevel')?.focus(); };
     $$('[data-cefr-edit]', el).forEach((button) => { button.onclick = () => { route.cefrLevel = code; edit(student, code, rows[+button.dataset.cefrEdit]); }; });
     $('#cefrReport', el).onclick = () => {
-      const { title, html } = report(student, code, rows, exams, ideas);
-      const actions = '<button type="button" class="btn" id="cefrPrint">' + icon('print') + ' ' + esc(t('print')) +
+      const { title, html, snapshot } = report(student, code, rows, exams, ideas);
+      const actions = '<button type="button" class="btn" id="cefrSaveReport">' + icon('check') + ' ' + esc(t('cefrSaveReport')) +
+        '</button><button type="button" class="btn" id="cefrPrint">' + icon('print') + ' ' + esc(t('print')) +
         '</button><button type="button" class="btn pri" id="cefrPdf">' + icon('file') + ' ' + esc(t('savePdf')) + '</button>';
       const preview = modal(esc(title), '<iframe class="pframe" title="' + esc(title) + '" sandbox=""></iframe>', { wide: true, cls: 'pv', foot: actions, noFocus: true });
       $('iframe', preview.el).srcdoc = html;
+      $('#cefrSaveReport', preview.el).onclick = (event) => {
+        const current = Store.db.students[student.id];
+        if (!current || current.deleted) return;
+        current.cefrReports = current.cefrReports || {};
+        current.cefrReports[code] = snapshot;
+        Store.touch('student:' + current.id);
+        event.currentTarget.disabled = true;
+        UI.toast(t('cefrReportSaved'));
+      };
       const doOutput = async (button, action) => {
         button.disabled = true;
         try { await action(); } catch (error) { UI.toast(error.message || String(error), 'err'); }

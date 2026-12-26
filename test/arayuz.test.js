@@ -158,6 +158,15 @@ test('güncelleme: latest.json yeni sürüm gösterirse üst çubuk bildirir (ta
   const st = await p.evaluate(() => FC.updater.state());
   assert.strictEqual(st.status, 'available');
   assert.strictEqual(st.plan.version, '9.9.9');
+  const notice = p.locator('dialog[open]').filter({ hasText: 'v9.9.9' });
+  await notice.waitFor();
+  await p.getByRole('button', { name: 'Daha sonra', exact: true }).click();
+  await notice.waitFor({ state: 'hidden' });
+  await p.evaluate(() => FC.updater.check());
+  assert.strictEqual(await notice.count(), 0);
+  assert.ok(await p.getByRole('button', { name: /v9.9.9.*Şimdi güncelle/ }).isVisible());
+  await p.reload();
+  await notice.waitFor({ timeout: 15000 });
   await p.context().close();
 });
 
@@ -171,4 +180,66 @@ test('çevrimdışı yazı tanıma (Tesseract) pakette ve çalışıyor', { skip
   });
   assert.match(String(metin), /curriculum/i);
   await p.context().close();
+});
+
+test('CEFR: eski öğrenci, öğretmen gözlemi, sınav kanıtı, geçmiş, rapor karşılaştırması ve plan', { skip: atla }, async () => {
+  const p = await sayfa({ init: () => window === top && location.protocol === 'http:' && localStorage.setItem('fc.onboarding.done', 'true') });
+  try {
+    await p.evaluate(() => {
+      const s = Store.addStudent({ name: 'CEFR Deneme Öğrencisi' });
+      window.__progressStudent = s.id;
+      s.exams = { l1: { comps: {
+        exam: { date: '2026-01-12', outcomes: [{ level: 'A1', outcome: 'cefrReading', score: 2, max: 10 }] },
+      } } };
+      UI.go('student', { sid: s.id, tab: 'summary' });
+    });
+    await p.locator('[data-tab="progress"]').click();
+    await p.locator('#cefrLevel').selectOption('A1');
+    assert.strictEqual(await p.locator('[data-cefr-edit]').count(), 5);
+    assert.match(await p.locator('#tabBody details summary').innerText(), /20%/);
+    assert.strictEqual(await p.locator('#cefrTopics > li').count(), 3);
+    await p.locator('[data-cefr-edit]').first().click();
+    await p.locator('#cefrState').selectOption('practice');
+    await p.locator('#cefrDate').fill('2026-01-13');
+    await p.locator('#cefrActivity').fill('Diyalog dinleme');
+    await p.locator('.mok').click();
+    await p.locator('#tabBody').getByText(/Diyalog dinleme/).waitFor();
+    const saved = await p.evaluate(() => Store.db.students[window.__progressStudent].cefr.A1.listening);
+    assert.deepStrictEqual(saved, { state: 'practice', date: '2026-01-13', source: 'Diyalog dinleme', history: [] });
+    assert.match(await p.locator('#cefrTopics > li').first().innerText(), /Tekrar çalışılmalı/);
+    await p.locator('#cefrReport').click();
+    const initial = await p.locator('iframe.pframe').evaluate((frame) => frame.srcdoc);
+    assert.match(initial, /ilk raporu karşılaştırma için kaydedin/);
+    await p.locator('#cefrSaveReport').click();
+    await p.locator('.mclose').click();
+    const studentId = await p.evaluate(() => { Store.persistNow(); return window.__progressStudent; });
+    await p.reload();
+    await p.waitForFunction(() => window.Store?.db?.students && window.UI);
+    await p.evaluate((sid) => UI.go('student', { sid, tab: 'progress' }), studentId);
+    await p.locator('[data-cefr-edit]').first().click();
+    await p.locator('#cefrState').selectOption('achieved');
+    await p.locator('#cefrDate').fill('2026-01-15');
+    await p.locator('#cefrActivity').fill('İkinci dinleme');
+    await p.locator('.mok').click();
+    await p.getByText('Kazanım geçmişi', {exact:true}).click();
+    await p.locator('#tabBody').getByText(/Diyalog dinleme/).waitFor();
+    await p.locator('#cefrReport').click();
+    const html = await p.locator('iframe.pframe').evaluate((frame) => frame.srcdoc);
+    assert.match(html, /Tekrar çalışılmalı → Kazanım gösterildi/);
+    assert.match(html, /CEFR Deneme Öğrencisi/);
+    assert.match(html, /İkinci dinleme/);
+    const printPage = await p.context().newPage();
+    await printPage.setContent(html);
+    const pdf = await printPage.pdf({ preferCSSPageSize: true });
+    assert.strictEqual((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 1);
+    await p.locator('.mclose').click();
+    const topics = await p.locator('#cefrTopics > li b').allTextContents();
+    await p.locator('#cefrPlan').click();
+    assert.strictEqual(await p.locator('.lesson').count(), 1);
+    assert.deepStrictEqual(await p.locator('.lesson .lsi .it-text').allTextContents(), topics);
+    assert.deepStrictEqual(await p.evaluate(() => Store.db.plans.list[UI.R.pid].students), [studentId]);
+    assert.deepStrictEqual(p.hatalar, []);
+  } finally {
+    await p.context().close();
+  }
 });
