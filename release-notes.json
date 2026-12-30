@@ -1,5 +1,5 @@
 {
-  "tr": "Üç ders önerisinden tek tıkla plan oluşturma, CEFR kazanım geçmişi ve gelişim raporu karşılaştırması eklendi.",
-  "en": "Create a plan from three lesson suggestions, see CEFR outcome history, and compare student progress reports.",
-  "ar": "أُضيف إنشاء خطة من ثلاثة مقترحات للدروس، وعرض سجل نواتج التعلّم، ومقارنة تقارير تقدّم الطالب."
+  "tr": "Windows ve Android arasında canlı Wi-Fi eşitlemesi ve bağlantı kesildiğinde kayıtlı Firebase hesabına kuyruk aktarımı.",
+  "en": "Live Wi-Fi sync on Windows and Android with queued writes to the configured Firebase account after a disconnect.",
+  "ar": "مزامنة مباشرة عبر Wi-Fi بين ويندوز وأندرويد وإرسال التغييرات المؤجلة إلى حساب Firebase المهيأ عند انقطاع الاتصال."
 }

@@ -81,7 +81,7 @@
         // Oturum bulunamazsa cihazda saklanan bilgilerle sessizce yeniden giriş
         if (!this.user) { const cr = await this.loadCred(); if (cr && cr.e && cr.p) { try { this.user = (await FB.signInWithEmailAndPassword(this.auth, cr.e, cr.p)).user; } catch (e) { console.warn('auto-login', e.code); } } }
         if (!this.user) { this.setState('error', 'login'); return; }
-        await Birlestir.loadBases(); await this.uyelik();
+        await Birlestir.loadBases(); await this.uyelik(false);
         this.attach();
       } catch (e) { console.error(e); this.setState('error', e.message); }
     },
@@ -122,14 +122,15 @@
     },
     /* v2.4.0: kurum alanı üyeliği (e-posta listesi; firebase/kurum.rules yapıştırılınca yalnız üyeler erişir) */
     uye: null,
-    async uyelik() {
+    async uyelik(create = true) {
       this.uye = null;
       try {
         const em = String((this.user && this.user.email) || '').toLowerCase(); if (!em) return;
         const ref = this.ref(); const s = await FB.getDoc(ref);
+        if (!s.exists() && !create) throw new Error('workspace');
         if (!s.exists()) { const d = { sahip: em, uyeler: [em], olusturma: Date.now() }; await FB.setDoc(ref, d); this.uye = d; }
         else this.uye = s.data();
-      } catch (e) { this.uye = { hata: e.code || e.message }; }
+      } catch (e) { this.uye = { hata: e.code || e.message }; if (!create) throw e; }
       this.setState(this.state, this.msg);
     },
     benSahip() { const em = String((this.user && this.user.email) || '').toLowerCase(); return !!(this.uye && this.uye.sahip === em); },
@@ -142,6 +143,7 @@
     },
     attach() {
       const ws = Store.local.sync.workspace;
+      for (const part of this.queue()) this.dirty.add(part);
       this.ready = { students: false }; this.metaParts().forEach((p) => (this.ready[p] = false));
       const onErr = (e) => { console.error(e); if (e && e.code === 'resource-exhausted') window.Kullanim&&Kullanim.kotaDoldu('bulut'); this.setState('error', e.code || e.message); };
       for (const part of this.metaParts()) {
@@ -177,15 +179,34 @@
       }, onErr));
     },
     okState() { if (Object.values(this.ready).every(Boolean) && this.state !== 'busy') { Store.local.lastSync = Date.now(); Store.saveLocal(); this.setState(navigator.onLine === false ? 'offline' : 'on'); } },
+    queueKey() {
+      const s = Store.local.sync;
+      return s && s.enabled && s.config && s.workspace && s.email
+        ? JSON.stringify(['sync-queue', s.config.projectId, s.workspace, s.email]) : null;
+    },
+    queue() {
+      const key = this.queueKey();
+      return key ? JSON.parse(localStorage.getItem(key) || '[]') : [];
+    },
+    saveQueue(parts) {
+      const key = this.queueKey();
+      if (key) localStorage.setItem(key, JSON.stringify([...new Set(parts)]));
+    },
     markDirty(part) {
       if (part === 'all') { this.metaParts().forEach((p) => this.dirty.add(p)); Object.keys(Store.db.students).forEach((id) => this.dirty.add('student:' + id)); }
       else this.dirty.add(part);
+      this.saveQueue([...this.queue(), ...this.dirty]);
       if (this.state === 'on' || this.state === 'offline' || this.state === 'busy') this.schedule(1200);
     },
     schedule(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), ms); },
     async push() {
-      if (!this.fs || !this.user || !this.dirty.size) return;
-      const parts = [...this.dirty]; this.dirty.clear();
+      if (!this.fs || !this.user || !Store.local.sync.enabled || !this.dirty.size || this.pushing) return;
+      if (window.Lan && Lan.peerActive && Lan.peerActive()) { this.schedule(1500); return; }
+      this.pushing = true;
+      const key = this.queueKey();
+      const parts = [...this.dirty].slice(0, 400);
+      this.saveQueue([...this.queue(), ...this.dirty]);
+      parts.forEach((part) => this.dirty.delete(part));
       this.setState('busy');
       try {
         const batch = FB.writeBatch(this.fs); let n = 0; const written = [];
@@ -199,10 +220,12 @@
         if (n) { await batch.commit(); window.Kullanim&&Kullanim.say('yazma', n); written.forEach(([k, o]) => Birlestir.setBase(k, o.updatedAt, o)); }
         // v2.1: ortak ders programları ayrı yazılır; bir sorun diğer kayıtların eşitlenmesini engellemez
         // v1.1: sınav sistemi ve sözlük de ayrı yazılır
-        for (const sp of SEP) if (parts.includes(sp) && Store.db[sp]) { try { const o = Store.db[sp]; if (!o.updatedAt) o.updatedAt = Date.now(); await FB.setDoc(this.ref('meta', sp), { data: JSON.stringify(o), updatedAt: o.updatedAt, by }); Birlestir.setBase('meta:' + sp, o.updatedAt, o); window.Kullanim&&Kullanim.say('yazma', 1); } catch (e) { console.warn(sp + ' sync', e.code || e.message); } }
+        for (const sp of SEP) if (parts.includes(sp) && Store.db[sp]) { try { const o = Store.db[sp]; if (!o.updatedAt) o.updatedAt = Date.now(); await FB.setDoc(this.ref('meta', sp), { data: JSON.stringify(o), updatedAt: o.updatedAt, by }); Birlestir.setBase('meta:' + sp, o.updatedAt, o); window.Kullanim&&Kullanim.say('yazma', 1); } catch (e) { throw e; } }
         Store.local.lastSync = Date.now(); Store.saveLocal();
+        if (key === this.queueKey()) this.saveQueue(this.dirty);
+        if (this.dirty.size) this.schedule(100);
         this.setState('on');
-      } catch (e) { console.error(e); parts.forEach((p) => this.dirty.add(p)); this.setState(navigator.onLine === false ? 'offline' : 'error', e.code || e.message); this.schedule(15000); }
+      } catch (e) { console.error(e); parts.forEach((p) => this.dirty.add(p)); this.setState(navigator.onLine === false ? 'offline' : 'error', e.code || e.message); this.schedule(15000); } finally { this.pushing = false; }
     },
     syncNow() { this.markDirty('all'); this.schedule(10); },
   };
