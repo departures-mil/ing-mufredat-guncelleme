@@ -42,6 +42,7 @@ test('paired devices exchange one-letter edits, drain pending writes on loss, an
   await poll();
   assert.equal(c.Store.db.students.one.name, 'Adc');
   c.Sync.fs = {};
+  c.Sync.unsubs = [() => {}];
   c.Sync.user = { email: c.Store.local.sync.email };
   c.FB = { doc: (_, ...p) => p.join('/'), writeBatch: () => ({
     set(path, record) { this.pending = {path, record}; },

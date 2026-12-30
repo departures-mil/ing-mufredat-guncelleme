@@ -85,7 +85,10 @@
         if (!this.user) { this.setState('error', 'login'); return; }
         await Birlestir.loadBases(); await this.uyelik(false);
         this.attach();
-      } catch (e) { console.error(e); this.setState('error', e.message); }
+      } catch (e) {
+        console.error(e);
+        this.setState(navigator.onLine === false ? 'offline' : 'error', e.message);
+      }
     },
     async disconnect() {
       clearTimeout(this.timer);
@@ -204,7 +207,7 @@
     },
     schedule(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), ms); },
     async push() {
-      if (!this.fs || !this.user || !this.queueKey() || !Store.local.sync.enabled || !this.dirty.size || this.pushing) return;
+      if (!this.unsubs.length || !this.fs || !this.user || !this.queueKey() || !Store.local.sync.enabled || !this.dirty.size || this.pushing) return;
       if (window.Lan && Lan.peerActive && Lan.peerActive()) { this.schedule(1500); return; }
       this.pushing = true;
       const key = this.queueKey();
@@ -244,7 +247,12 @@
     },
     syncNow() { this.markDirty('all'); this.schedule(10); },
   };
-  window.addEventListener('online', () => { if (Y.state === 'offline' || Y.state === 'error') { Y.setState('on'); Y.schedule(500); } });
+  window.addEventListener('online', () => {
+    if (!Store.local.sync.enabled || !['offline', 'error'].includes(Y.state)) return;
+    if (!Y.unsubs.length) { Y.start(); return; }
+    Y.setState('on');
+    Y.schedule(500);
+  });
   window.addEventListener('offline', () => { if (Y.state !== 'off') Y.setState('offline'); });
   Y.ns = ns; Y.ESKI_NS = ESKI_NS; Y.YENI_NS = YENI_NS;
   window.Sync = Y;
