@@ -61,6 +61,28 @@ jobs:
         run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Önceki resmi Windows kurulumundan yükselt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $previous = gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName |
+            ConvertFrom-Json | ForEach-Object { $_.tagName } |
+            Where-Object { $_ -match '^v[0-9]+[.][0-9]+[.][0-9]+$' -and [version]$_.Substring(1) -lt [version]$version } |
+            Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+          gh release download $previous -p '*-win-setup.exe' -D "$env:RUNNER_TEMP/previous"
+          if ($LASTEXITCODE) { throw 'Previous installer unavailable' }
+          $old = Get-ChildItem "$env:RUNNER_TEMP/previous/*.exe"
+          $new = Get-ChildItem 'dist/*Setup*.exe'
+          $target = "$env:RUNNER_TEMP/upgrade-test"
+          foreach ($setup in @($old, $new)) {
+            $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$target" -WindowStyle Hidden -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "Installer failed ($($process.ExitCode))" }
+            if (!(Test-Path "$target/resources/app.asar")) { throw 'Installed app missing' }
+          }
+          if ((Get-FileHash "$target/resources/app.asar").Hash -ne (Get-FileHash 'dist/win-unpacked/resources/app.asar').Hash) { throw 'Upgrade hash mismatch' }
       - name: Windows duman testi (paketlenmiş program açılır, eski kayıt dosyası okunur)
         shell: bash
         run: |
