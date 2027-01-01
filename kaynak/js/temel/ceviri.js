@@ -148,6 +148,7 @@
     return (j[0] || []).map((x) => x[0]).join('');
   }
   async function online(text, from, to) {
+    if (window.AndroidBridge) return (await window.Danisman?.cevirOnline?.(text, from, to))?.text;
     if (window.Danisman && Danisman.cevir) { try { const r = await Danisman.cevir(text, from, to); if (r) return r; } catch (e) { /* genel hizmete geç */ } }
     return genelCeviri(text, from, to);
   }
@@ -157,23 +158,33 @@
   let yzB = null;
   const yzBellek = () => yzB || (yzB = [...(window.CEVIRI_BELLEGI || []), ...(window.GLOSSARY || [])].filter((e) => Array.isArray(e) && e[0] && e[1] && e[2]));
   let toastT = 0;
-  window.translateText = async function (text, from, to) {
+  window.translateText = async function (text, from, to, progress = () => {}) {
     if (!text || !String(text).trim() || from === to) return text;
     text = window.plainText ? plainText(text) : text;
-    { ensure(); const f = !from || from === 'auto' ? detect(text) : from; const ex = TM[f] && TM[f].get(norm(text, f)); if (ex && ex[to]) return ex[to]; }
-    if (navigator.onLine !== false) {
+    { ensure(); const f = !from || from === 'auto' ? detect(text) : from; const ex = TM[f] && TM[f].get(norm(text, f)); if (ex && ex[to]) { progress("Çeviri belleği", true); return ex[to]; } }
+    if (window.AndroidBridge) {
+      const onlineResult = await window.Danisman?.cevirOnline?.(text, from, to, progress);
+      if (onlineResult) { progress(onlineResult.model + ' · Çevrimiçi', true); return onlineResult.text; }
+      try {
+        const local = await window.Lan?.translatePaired(text, from || 'auto', to, progress);
+        if (local && local.trim() !== text.trim()) { progress('qwen3.5-9b · Yerel bilgisayar', true); return local; }
+      } catch { /* Use the on-device engine. */ }
+    } else if (navigator.onLine !== false) {
       try { const r = await withTimeout(online(text, from, to), 22000); if (r && String(r).trim()) return r; } catch (e) { /* çevrimdışı yola geç */ }
     }
     // Çevrimdışı sinirsel çeviri (masaüstü, yerel zekâ paketi kuruluysa): terimler çeviri belleğinden zorunlu
-    if (window.FCYZ && await FCYZ.ready('mt')) {
+    if (window.FCYZ && await Promise.resolve().then(() => FCYZ.ready('mt')).catch(() => false)) {
       try {
         const f = !from || from === 'auto' ? detect(text) : from;
+        progress("Cihaz içi çeviri");
         const y = await FCYZ.translate(text, f, to, { memory: yzBellek() });
-        if (y && y.text && String(y.text).trim()) { drafts.add(y.text); scheduleMark(); return y.text; }
+        if (y && y.text && String(y.text).trim() && y.text.trim() !== text.trim()) { progress('Cihaz içi çeviri', true); drafts.add(y.text); scheduleMark(); return y.text; }
       } catch (e) { console.warn('yerel çeviri', e); }
     }
     const r = translate(text, from, to);
+    if (window.AndroidBridge && norm(r.text, to) === norm(text, to)) throw new Error('Çeviri yapılamadı. Yeniden deneyin.');
     if (r.draft) { drafts.add(r.text); scheduleMark(); if (Date.now() - toastT > 15000 && window.UI) { toastT = Date.now(); UI.toast(t('mtOffline')); } }
+    progress("Terim sözlüğü", true);
     return r.text;
   };
 
@@ -208,6 +219,7 @@
   /* İnternet gelince taslakları internetten yeniden çevir */
   let busy = false;
   async function upgrade() {
+    if (window.AndroidBridge && !window.Danisman?.cfg().allowOnlineTranslation) return;
     if (busy || navigator.onLine === false || !Store.db) return; busy = true;
     try {
       for (const [part, c] of parts()) {

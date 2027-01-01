@@ -174,6 +174,7 @@
     const { esc, icon, modal, $ } = UI;
     if (!tasima) { modal(icon('wifi') + ' ' + t('lanTitle'), `<p class="muted">${t('lanYok')}</p>`, {}); return; }
     const mm = modal(icon('wifi') + ' ' + t('lanTitle'), `<p class="muted sm">${t('lanIntro')}</p>
+      <label><input type="checkbox" id="lanTranslation"> Eşleşmiş cihazla yerel Qwen çevirisine izin ver</label>
       <label><input type="checkbox" id="personalLive"> Canlı eşitleme</label><details><summary>Kendi sunucumla nasıl eşleştiririm?</summary><p>Windows uygulaması kayıtlarını kendi bilgisayarında tutar. Telefon, başka bir ağdayken kişisel WireGuard sunucun üzerinden bu bilgisayara bağlanır. İki cihazda aynı uygulamayı aç. Bu bağlantı için bir Falcon bulut hesabı gerekmez.</p>
 <details open><summary>1 · Sunucuyu hazırla</summary><p>Kendi yönettiğin, internetten erişilebilen bir Linux sunucu seç. Evde sunucu kullanıyorsan modeminde WireGuard için seçtiğin UDP portunu o sunucuya yönlendir. Operatörün gelen bağlantıya izin vermiyorsa genel IP adresi olan kendi sunucunu kullan. Uygulamanın eşitleme portunu internete açma.</p><p>Sunucuda PiVPN kurulumunu başlat, WireGuard seç, cihazların ulaşabildiği sunucu adresini ve UDP portunu gir. Kurulumun sonunda bunları kontrol et. <a href="https://docs.pivpn.io/install/">PiVPN kurulum adımları</a></p></details>
 <details><summary>2 · Her cihaz için ayrı profil oluştur</summary><p>Sunucuda <code>pivpn add</code> çalıştırıp ilk profile <b>bilgisayar</b> adını ver. Komutu tekrarla ve ikinci profile <b>telefon</b> adını ver. Windows ve Android için WireGuard uygulamasını kur. <a href="https://www.wireguard.com/install/">WireGuard indirmeleri</a></p></details>
@@ -184,6 +185,9 @@
       <div class="grid2"><label class="fl"><span>${t('lanAddr')}</span><input id="lanIp" dir="ltr" inputmode="decimal" placeholder="192.168.1.20" value="${esc(Store.local.lanHost || '')}"></label>
       <label class="fl"><span>${t('lanCode')}</span><input id="lanPin" dir="ltr" inputmode="numeric" maxlength="6" placeholder="123456"></label></div>
       <div class="row"><button class="btn pri" id="lanGo">${icon('sync')} ${t('lanGo')}</button></div><p id="lanOut" class="sm"></p>`, { wide: false });
+    const permission = mm.el.querySelector('#lanTranslation');
+    permission.checked = localStorage.getItem('lan-translation') === '1';
+    permission.onchange = () => localStorage.setItem('lan-translation', permission.checked ? '1' : '0');
     const live = document.getElementById('personalLive'); if (live) {live.checked=localStorage.getItem('lan-live-off')!=='1'; live.onchange=()=>localStorage.setItem('lan-live-off',live.checked?'0':'1');}
     const w = mm.el;
     const ciz = async () => {
@@ -223,5 +227,21 @@
   }
   function kartBagla(root) { const b = root.querySelector('#lanAc'); if (b) b.onclick = pencere; }
 
-  window.Lan = { peerActive: () => reachableUntil > Date.now() && !document.hidden && localStorage.getItem('lan-live-off') !== '1', birlestir, paket, uygula, pencere, kartHtml, kartBagla, var: () => !!tasima, durum: () => durum, onDurum: (f) => durumDinle.add(f), hataMetni };
+  async function translatePaired(text, from, to, progress) {
+    const permitted = () => localStorage.getItem('lan-translation') === '1';
+    const saved = localStorage.getItem('lan-live-peer');
+    if (!permitted() || !saved || tasima?.kind !== 'android') return null;
+    const {host,pin} = JSON.parse(saved);
+    const parts = String(host).split('.');
+    if (parts.length !== 4 || !parts.every(n => /^(0|[1-9][0-9]{0,2})$/.test(n) && +n < 256)) return null;
+    if (!(parts[0] === '10' || host.startsWith('192.168.') || (parts[0] === '172' && +parts[1] >= 16 && +parts[1] <= 31))) return null;
+    const probe = await tasima.sync(host,pin,JSON.stringify({app:'ingmufredat-revision'}));
+    if (!probe.ok || !permitted() || localStorage.getItem('lan-live-peer') !== saved) return null;
+    progress?.("qwen3.5-9b · Yerel bilgisayar");
+    const response = await tasima.sync(host,pin,JSON.stringify({app:'ingmufredat-translation',text,from,to}));
+    if (!response.ok || !permitted()) return null;
+    const result = JSON.parse(response.data);
+    return result.model === 'qwen3.5-9b' ? result.text : null;
+  }
+  window.Lan = { translatePaired, peerActive: () => reachableUntil > Date.now() && !document.hidden && localStorage.getItem('lan-live-off') !== '1', birlestir, paket, uygula, pencere, kartHtml, kartBagla, var: () => !!tasima, durum: () => durum, onDurum: (f) => durumDinle.add(f), hataMetni };
 })();

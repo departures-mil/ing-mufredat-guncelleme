@@ -50,7 +50,10 @@
   };
   function cfgOku() {
     let c = {}; try { c = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {}; } catch (e) {}
-    return Object.assign({ provider: 'gemini', key: '', model: '', url: '', localUrl: 'http://127.0.0.1:11434/v1', localModel: '', style: 'normal', temp: 0.4 }, c);
+    const defaults = Object.keys(c).length
+      ? {provider: 'gemini', model: '', url: ''}
+      : {provider: 'custom', model: 'DeepSeek-V4.1-Flash-1214-UNCENSORED', url: 'https://api.blackrock.build/v1'};
+    return Object.assign({ ...defaults, key: '', localUrl: 'http://127.0.0.1:11434/v1', localModel: '', style: 'normal', temp: 0.4 }, c);
   }
   function cfgYaz(c) {
     try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {}
@@ -405,6 +408,7 @@
     const prov = [['gemini', 'Google Gemini (' + PL(t('aiGetKey')).toLowerCase() + ')'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic Claude'], ['custom', PL(t('aiCustom'))], ['none', PL(t('aiNone'))]];
     return `<div class="card" id="ai"><h3>${icon('spark')} ${t('aiSettings')}</h3><p class="muted">${t('aiSetHelp')}</p>
       <div class="grid2">
+        <label><input type="checkbox" id="allowOnlineTranslation" ${c.allowOnlineTranslation ? 'checked' : ''}> Çeviri metnini seçili çevrimiçi modele gönder (DeepSeek ve Qwen için WireGuard)</label>
         <label class="fl"><span>${t('aiProvider')}</span><select id="aiProv">${prov.map(([k, n]) => `<option value="${k}" ${c.provider === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <label class="fl" id="aiModelRow" ${c.provider === 'none' ? 'hidden' : ''}><span>${t('aiModel')}</span><input id="aiModel" dir="ltr" value="${esc(c.model)}" placeholder="${esc(P.model || '')}"></label>
         <label class="fl" id="aiKeyRow" ${c.provider === 'none' ? 'hidden' : ''}><span>${t('aiKey')}</span><input id="aiKey" type="password" dir="ltr" autocomplete="off" placeholder="${c.key ? esc(PL(t('aiKeyHidden'))) : 'AIza… / sk-…'}"></label>
@@ -419,6 +423,7 @@
     const root = $('#ai', m); if (!root) return;
     const c = cfgOku(); const save = () => { cfgYaz(c); toast(t('aiSaved')); };
     const goster = () => { const n = c.provider === 'none'; $('#aiModelRow', root).hidden = n; $('#aiKeyRow', root).hidden = n; $('#aiGetKey', root).hidden = n; $('#aiUrlRow', root).hidden = c.provider !== 'custom'; $('#aiModel', root).placeholder = (PROV[c.provider] || {}).model || ''; };
+    $('#allowOnlineTranslation', root).onchange = e => { c.allowOnlineTranslation = e.target.checked; save(); };
     $('#aiProv', root).onchange = (e) => { c.provider = e.target.value; c.model = ''; $('#aiModel', root).value = ''; goster(); save(); };
     $('#aiModel', root).onchange = (e) => { c.model = e.target.value.trim(); save(); };
     $('#aiKey', root).onchange = (e) => { const v = e.target.value.trim(); if (v) { c.key = v; e.target.value = ''; e.target.placeholder = PL(t('aiKeyHidden')); save(); } };
@@ -463,5 +468,23 @@
     } finally { clearTimeout(tm); }
   }
 
-  window.Danisman = { ayarKartHtml, ayarBagla, cfg: cfgOku, cfgYaz, PROV, cevir, yerlesik, sistemMetni, kaynak() { const c = cfgOku(); return c.provider === 'none' ? (c.localModel ? 'local' : 'builtin') : PROV[c.provider].ad; } };
+  async function cevirOnline(text, from, to, progress) {
+    const c = cfgOku();
+    if (!c.allowOnlineTranslation || c.provider === 'none' || navigator.onLine === false) return null;
+    const models = new Set([modelAdi(c)]);
+    if (c.provider === 'custom' && c.url?.replace(/\/+$/, '') === 'https://api.blackrock.build/v1') models.add('Qwen-4-35B-A3B-Abliterated');
+    for (const model of models) {
+      if (!cfgOku().allowOnlineTranslation || navigator.onLine === false) break;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        progress?.(model + " · Çevrimiçi");
+        const value = await cevrimici({...c, model, temp: 0.1}, 'Translate from ' + from + ' into ' + to + '. Reply with the translation only.', [{r:'u', c:text}], ctrl, () => {});
+        if (cfgOku().allowOnlineTranslation && value?.trim() && value.trim() !== text.trim()) return {text:value.trim(), model};
+      } catch { /* Try the next configured model. */ }
+      finally { clearTimeout(timer); }
+    }
+    return null;
+  }
+  window.Danisman = { cevirOnline, ayarKartHtml, ayarBagla, cfg: cfgOku, cfgYaz, PROV, cevir, yerlesik, sistemMetni, kaynak() { const c = cfgOku(); return c.provider === 'none' ? (c.localModel ? 'local' : 'builtin') : PROV[c.provider].ad; } };
 })();

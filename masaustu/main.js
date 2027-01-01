@@ -173,7 +173,14 @@ app.whenReady().then(() => {
   // Çevrimdışı yapay zekâ (OCR + çeviri): paketler kullanıcı klasörüne bir kez iner (ortak çekirdek web/yerel-zeka)
   try { require('./cekirdek/yerel-zeka/fc-yerel-zeka-main').install({ app, ipcMain }); } catch (e) { console.error('yerel-zeka', e); }
   const LAN = require('./lan-sunucu');
-  const gelen = async (metin) => {
+  const gelen = async (metin, address) => {
+    const request = JSON.parse(metin);
+    if (request && request.app === 'ingmufredat-translation') {
+      if (!/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(String(address).replace(/^::ffff:/, ''))) throw new Error('ag');
+      const permitted = await win.webContents.executeJavaScript("localStorage.getItem('lan-translation') === '1'");
+      if (!permitted) throw new Error('izin');
+      return JSON.stringify(await require('./yerel-ceviri')(request));
+    }
     const s = await win.webContents.executeJavaScript('window.__ingLanIn ? window.__ingLanIn(' + JSON.stringify(metin) + ') : null');
     if (!s) throw new Error('arayüz hazır değil');
     return s;

@@ -193,16 +193,21 @@
     add(C().title); C().levels.forEach((l) => { add(l.title); add(l.prereq); add(l.goal); l.modules.forEach((md) => { add(md.title); md.items.forEach((it) => add(it.text)); }); }); C().flight.forEach((f) => { add(f.content); add(f.cond); });
     const todo = objs.filter((o) => ['tr', 'en', 'ar'].some((l) => !o[l] || (l !== 'tr' && o[l] === o.tr && /[a-zçğıöşü]{4,}/i.test(o.tr) && !/^[A-Za-z0-9 .,()\-/]+$/.test(o.tr))));
     if (!todo.length) { UI.toast(t('nothingToTranslate')); return; }
-    const mm = modal(t('fillMissingTr'), `<p>${t('translating')} <b id="trc">0</b> / ${todo.length}</p><div class="bar"><i id="trb" style="width:0"></i></div>`, { foot: '' , sticky: true});
+    const mm = modal(t('fillMissingTr'), `<p>${t('translating')} <span id="trModel"></span> <b id="trc">0</b> / ${todo.length}</p><div class="bar"><i id="trb" style="width:0"></i></div>`, { foot: '' , sticky: true});
+    const counts = new Map();
+    function progress(name, done) {
+      if (done) counts.set(name, (counts.get(name) || 0) + 1);
+      $('#trModel', mm.el).textContent = name;
+    }
     let n = 0, fail = 0;
     for (const o of todo) {
       for (const l of ['tr', 'en', 'ar']) {
-        if (!o[l] || (l !== 'tr' && o[l] === o.tr)) { const src = o.tr || o.en || o.ar; const sl = o.tr ? 'tr' : o.en ? 'en' : 'ar'; if (l === sl) continue; try { o[l] = await translateText(src, sl, l); } catch (e) { fail++; } }
+        if (!o[l] || (l !== 'tr' && o[l] === o.tr)) { const src = o.tr || o.en || o.ar; const sl = o.tr ? 'tr' : o.en ? 'en' : 'ar'; if (l === sl) continue; try { const before = o[l]; const translated = await translateText(src, sl, l, progress); if (o[l] === before) o[l] = translated; } catch (e) { fail++; } }
       }
       n++; const c = $('#trc', mm.el); if (c) { c.textContent = n; $('#trb', mm.el).style.width = (n / todo.length) * 100 + '%'; }
       if (fail > 3) break;
     }
-    mm.close(); save(); UI.toast(fail ? t('translateFail') : t('saved'), fail ? 'err' : '');
+    mm.close(); save(); UI.toast([(fail ? t('translateFail') : t('saved')), ...Array.from(counts, ([name, count]) => name + ' × ' + count)].join(' · '), fail ? 'err' : '');
   }
 
   /* ---------- kaynaklar (belge + link) ---------- */

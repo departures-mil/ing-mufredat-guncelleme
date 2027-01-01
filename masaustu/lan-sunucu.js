@@ -77,7 +77,7 @@ function istekIsle(req, res) {
     }
     yanlis = 0; mesgul = true;
     try {
-      const yanit = Buffer.from(await gelen(govde.toString('utf8')), 'utf8');
+      const yanit = Buffer.from(await gelen(govde.toString('utf8'), req.socket.remoteAddress), 'utf8');
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-length': yanit.length, 'x-ing-imza': imzaYanit(k, meydan, nonce, yanit), 'cache-control': 'no-store' });
       res.end(yanit);
     } catch (e) { json(res, 500, { hata: String((e && e.message) || e).slice(0, 200) }); }

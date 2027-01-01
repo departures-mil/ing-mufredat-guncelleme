@@ -1,5 +1,5 @@
 {
-  "tr": "Windows ve Android arasında canlı Wi-Fi eşitlemesi ve bağlantı kesildiğinde kayıtlı Firebase hesabına kuyruk aktarımı.",
-  "en": "Live Wi-Fi sync on Windows and Android with queued writes to the configured Firebase account after a disconnect.",
-  "ar": "مزامنة مباشرة عبر Wi-Fi بين ويندوز وأندرويد وإرسال التغييرات المؤجلة إلى حساب Firebase المهيأ عند انقطاع الاتصال."
+  "tr": "Android çevirisinde çevrimiçi model kesildiğinde izin verilen eşleşmiş bilgisayardaki yerel Qwen ve ardından cihaz içi çeviri kullanılır.",
+  "en": "Android translation can continue on a permitted paired PC using local Qwen, then on the device when online models are unavailable.",
+  "ar": "تتابع ترجمة أندرويد عبر نموذج Qwen المحلي على الحاسوب المقترن بعد منح الإذن ثم عبر محرك الجهاز عند تعذر الاتصال."
 }
